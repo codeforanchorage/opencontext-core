@@ -25,7 +25,7 @@ work unchanged when a repo switches from vendored copies to this package.
 Pin a tag in the deployment's `requirements.txt`:
 
 ```
-opencontext-core @ git+https://github.com/codeforanchorage/opencontext-core@v1.5.0
+opencontext-core @ git+https://github.com/codeforanchorage/opencontext-core@v1.5.1
 ```
 
 Each deployment upgrades on its own schedule by changing that tag.
@@ -88,6 +88,13 @@ When it is empty, `config.yaml` is read from `$LAMBDA_TASK_ROOT`, else
 the current directory.
 
 ## Changes
+
+**1.5.1** -- a tool result too large to log whole keeps a digest. The
+capped log line used to carry only the result's size and key names; it
+now also has the first 400 characters of the text (`_text_head`), the
+structured result's `summary` (`_summary`) and the code of each of its
+caveats (`_caveat_codes`), so a review of the logs can tell what a
+large answer said. No protocol or behaviour change.
 
 **1.5.0** — the Lambda adapter keeps the server between invocations, and
 logging is bounded. No protocol change. Read the first item before

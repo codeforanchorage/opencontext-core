@@ -311,12 +311,54 @@ def _json_size(value: Any) -> int:
     return len(json.dumps(value, default=str).encode("utf-8"))
 
 
+# How much of a capped tool result's text is kept, in characters.
+LOG_TEXT_HEAD_CHARS = 400
+
+
+def _tool_result_digest(value: Dict[str, Any]) -> Dict[str, Any]:
+    """What a capped tools/call result still says about itself.
+
+    A result too large to log whole used to leave only its size and key
+    names, so a review of the logs could not tell what a third of the
+    calls had answered. Kept, when present and small: the start of the
+    text, the structured result's ``summary`` (row counts, totals) and
+    the ``code`` of each of its ``caveats``. Anything else stays out.
+    """
+    digest: Dict[str, Any] = {}
+    content = value.get("content")
+    if isinstance(content, list):
+        for part in content:
+            if isinstance(part, dict) and isinstance(part.get("text"), str):
+                digest["_text_head"] = part["text"][:LOG_TEXT_HEAD_CHARS]
+                digest["_text_chars"] = len(part["text"])
+                break
+    structured = value.get("structuredContent")
+    if isinstance(structured, dict):
+        inner = structured.get("summary")
+        if (
+            isinstance(inner, dict)
+            and _json_size(inner) <= LOG_KEPT_KEY_MAX_BYTES
+        ):
+            digest["_summary"] = inner
+        caveats = structured.get("caveats")
+        if isinstance(caveats, list):
+            codes = [
+                str(c["code"])[:64]
+                for c in caveats[:20]
+                if isinstance(c, dict) and c.get("code") is not None
+            ]
+            if codes:
+                digest["_caveat_codes"] = codes
+    return digest
+
+
 def cap_for_log(value: Any, keep: tuple = ()) -> Any:
     """Return ``value`` if it is small enough to log, else a summary.
 
     The summary says how large the value was and which top-level keys it
     had, and carries the ``keep`` keys through when they are small, so a
-    capped line still answers "which tool" and "which client". Logging
+    capped line still answers "which tool" and "which client". A capped
+    tool result also keeps a digest (see ``_tool_result_digest``). Logging
     must never be what fails a request: anything that cannot be measured
     is replaced by a marker.
     """
@@ -333,6 +375,7 @@ def cap_for_log(value: Any, keep: tuple = ()) -> Any:
             for key in keep:
                 if key in value and _json_size(value[key]) <= LOG_KEPT_KEY_MAX_BYTES:
                     summary[key] = value[key]
+            summary.update(_tool_result_digest(value))
         return summary
     except Exception:
         return {"_truncated": True}
